@@ -6,9 +6,10 @@ struct Job: Sendable {
 }
 
 /// 轉換一批檔案：先判斷各檔語言，再依模型分組，每個模型只載入一次。
+/// CPU 同時做一件以上時，長音訊切成多段平行辨識（SegmentQueue）；否則整個檔案依序辨識。
 final class Batch: Sendable {
     private let folder: ModelFolder, vad: VoiceActivity, language: String?, lid: LanguageID?
-    private let compute: Compute, workers: Int, wrap: Int
+    private let compute: Compute, workers: Int, wrap: Int, segmented: Bool
 
     init(_ models: URL, language: String?, compute: Compute, workers: Int, wrap: Int) throws {
         folder = try ModelFolder(models)
@@ -23,6 +24,7 @@ final class Batch: Sendable {
             (self.language, lid) = (nil, try folder.loadLanguageID(vad))
         }
         (self.compute, self.workers, self.wrap) = (compute, workers, wrap)
+        segmented = compute == .cpu && workers > 1
     }
 
     struct Result: Sendable {
@@ -35,18 +37,27 @@ final class Batch: Sendable {
         let seconds = jobs.map { (try? AudioFile.open($0.input).duration) ?? 0 }
         let bar = Progress(seconds: seconds.reduce(0, +), count: jobs.count)
 
-        // 執行一個步驟；出錯只影響這個檔案
-        @Sendable func attempt(_ k: Int, _ body: () throws -> String) {
-            let job = jobs[k], start = Date()
-            bar.begin(job.id, job.name, seconds: seconds[k])
+        let starts = Locked([Date](repeating: Date(), count: jobs.count))
+        @Sendable func begin(_ k: Int) {
+            starts.with { $0[k] = Date() }
+            bar.begin(jobs[k].id, jobs[k].name, seconds: seconds[k])
+        }
+        // 檔案結束，body 完成最後的步驟；出錯只影響這個檔案
+        @Sendable func end(_ k: Int, _ body: () throws -> String) {
+            let job = jobs[k]
             do {
                 let note = try body()
                 result.with { $0.converted += seconds[k] }
-                bar.end(job.id, "\(job.name)：\(note)，\(String(format: "%.1f", Date().timeIntervalSince(start))) 秒")
+                bar.end(job.id, "\(job.name)：\(note)，\(String(format: "%.1f", Date().timeIntervalSince(starts.value[k]))) 秒")
             } catch {
                 result.with { $0.failed += 1 }
                 bar.end(job.id, "\(job.name)：失敗，\(error)")
             }
+        }
+
+        @Sendable func attempt(_ k: Int, _ body: () throws -> String) {
+            begin(k)
+            end(k, body)
         }
 
         // 1. 語言
@@ -79,13 +90,22 @@ final class Batch: Sendable {
         }
         for g in groups {
             let models = try folder.loadModels(g.items[0].code, vad, compute: compute)
-            each(g.items.count) { i in
-                let (k, code) = g.items[i]
-                attempt(k) {
-                    let text = try self.transcribe(jobs[k].input, models, code) { bar.update(jobs[k].id, $0) }
-                    try self.write(text, jobs[k].output)
-                    return text.isEmpty ? "\(code)，沒有辨識出文字，輸出為空檔" : code
-                }
+            let items = g.items
+            @Sendable func save(_ text: String, _ i: Int) throws -> String {
+                try self.write(text, jobs[items[i].job].output)
+                return text.isEmpty ? "\(items[i].code)，沒有辨識出文字，輸出為空檔" : items[i].code
+            }
+            if segmented {
+                let events = SegmentQueue.Events(
+                    begin: { begin(items[$0].job) },
+                    progress: { bar.update(jobs[items[$0].job].id, $1) },
+                    end: { i, r in end(items[i].job) { try save(self.layout(r.get()), i) } })
+                SegmentQueue(items.map { (jobs[$0.job].input, $0.code) }, models, workers: workers, events: events).run()
+                continue
+            }
+            each(items.count) { i in
+                let (k, code) = items[i]
+                attempt(k) { try save(self.transcribe(jobs[k].input, models, code) { bar.update(jobs[k].id, $0) }, i) }
             }
         }
         return result.value
@@ -94,7 +114,7 @@ final class Batch: Sendable {
     /// 由 workers 個執行緒依序領取工作
     private func each(_ count: Int, _ body: @escaping @Sendable (Int) -> Void) {
         let next = Locked(0)
-        DispatchQueue.concurrentPerform(iterations: min(workers, count)) { _ in
+        @Sendable func work() {
             while true {
                 let k = next.with { n in defer { n += 1 }; return n }
                 if k >= count { return }
@@ -105,23 +125,29 @@ final class Batch: Sendable {
                 #endif
             }
         }
+        DispatchQueue.concurrentPerform(iterations: min(workers, count)) { _ in
+            if segmented { CPU.singleCore(work) } else { work() }
+        }
     }
 
     private func transcribe(_ input: URL, _ models: Models, _ code: String, _ progress: @escaping (Double) -> Void) throws -> String {
         let audio = try AudioFile.open(input), t = try Transcriber(models, language: code)
         t.onProgress = progress
-        var text = ""
-        func drain() {
-            while let ws = t.next() {
-                for w in ws {
-                    if !w.join, !text.isEmpty, !text.hasSuffix("\n") { text += " " }
-                    text += w.text
-                }
-            }
-        }
+        var words: [Word] = []
+        func drain() { while let ws = t.next() { words += ws } }
         while let pcm = try audio.next() { t.push(pcm); drain() }
         t.finish()
         drain()
+        return layout(words)
+    }
+
+    /// 詞接成全文並分行
+    private func layout(_ words: [Word]) -> String {
+        var text = ""
+        for w in words {
+            if !w.join, !text.isEmpty, !text.hasSuffix("\n") { text += " " }
+            text += w.text
+        }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return wrap == 0 ? text : Lines.format(text, width: wrap)
     }

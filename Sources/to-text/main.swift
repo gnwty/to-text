@@ -8,9 +8,12 @@ let usage = """
   --lang 代碼     zh-Hant 繁中、zh-Hans 簡中、yue 粵語、en、ja、ko ...；省略時每個檔案各自判斷（需要 tinylid.bin.gz）
   --force         批次時重新轉換已有 TXT 的檔案（預設略過）
   --compute 方式  auto（預設）、cpu（Accelerate）、gpu（Metal）
-                  auto 依待轉換的檔案數決定：達到 --gpu-files 用 GPU，否則用 CPU
+                  auto 依待轉換的檔案數決定：達到 --gpu-files 用 GPU，否則用 CPU；
+                  指定 2 以上的 --jobs 或 --no-accelerate 時一律用 CPU
   --gpu-files N   auto 改用 GPU 的最少檔案數，預設 \(Options.gpuFiles)
-  --jobs N        同時轉換幾個檔案，預設 CPU 1 個、GPU \(Options.gpuJobs) 個
+  --jobs N        CPU：同時辨識幾段，預設 \(Options.cpuJobs)。90 秒以上的音訊約每 60 秒在靜音處切開；1 為不切段
+                  GPU：同時轉換幾個檔案，預設 \(Options.gpuJobs)
+  --no-accelerate CPU 改用內建的矩陣運算，不用 Accelerate
   --wrap N        一句一行；句子超過 N 個半形字寬（漢字算 2）時在標點後分行，預設 \(Lines.width)。0 為不分行，只保留分段
   --models 資料夾  預設為專案內的 models；也可設定環境變數 TINYASR_MODELS
 """
@@ -31,12 +34,14 @@ func isFolder(_ u: URL) -> Bool {
 struct Options {
     /// GPU 模式同時轉換的檔案數：一個檔案在 GPU 編碼時，其他檔案可以在 CPU 做語音偵測與解碼。
     static let gpuJobs = 4
+    /// CPU 模式同時辨識的段數
+    static let cpuJobs = 4
     /// 檔案數足以排滿上面的工作時才用 GPU
     static let gpuFiles = gpuJobs
 
     var files: [String] = [], language: String?, force = false
     var models: URL
-    var compute: Compute?, gpuFiles = Options.gpuFiles, jobs: Int?
+    var compute: Compute?, gpuFiles = Options.gpuFiles, jobs: Int?, accelerate = true
     /// 句子超過這個寬度才分成多行，0 為不分行
     var wrap = Lines.width
 
@@ -68,6 +73,7 @@ struct Options {
         while let a = args.popFirst() {
             switch a {
             case "--force": force = true
+            case "--no-accelerate": accelerate = false
             case "--lang": language = try value(a)
             case "--models": models = fileURL(try value(a))
             case "--gpu-files": gpuFiles = try number(a)
@@ -142,18 +148,24 @@ func run() throws -> Bool {
     let jobs = try batch ? findJobs(first, force: o.force) : [singleJob(o)]
     if jobs.isEmpty { return true }
 
-    let compute = o.compute ?? (jobs.count >= o.gpuFiles && Compute.gpuName != nil ? .gpu : .cpu)
-    let workers = o.jobs ?? (compute == .gpu ? Options.gpuJobs : 1)
+    let wantsCPU = o.jobs ?? 1 > 1 || !o.accelerate // 分段平行辨識只用 CPU
+    let compute = o.compute ?? (!wantsCPU && jobs.count >= o.gpuFiles && Compute.gpuName != nil ? .gpu : .cpu)
+    let workers = o.jobs ?? (compute == .gpu ? Options.gpuJobs : Options.cpuJobs)
+    #if canImport(Accelerate)
+    CPU.usesAccelerate = o.accelerate
+    // macOS 14 只能這樣讓 Accelerate 用單一核心，而且要在第一次使用之前
+    if compute == .cpu, workers > 1 { setenv("VECLIB_MAXIMUM_THREADS", "1", 1) }
+    #endif
     let engine: String
     switch compute {
     case .gpu: engine = "GPU Metal（\(Compute.gpuName ?? "無")）"
     #if canImport(Accelerate)
-    case .cpu: engine = "CPU Accelerate"
+    case .cpu: engine = o.accelerate ? "CPU Accelerate" : "CPU 純 Swift"
     #else
     case .cpu: engine = "CPU 純 Swift"
     #endif
     }
-    log("待轉換 \(jobs.count) 個檔案，使用 \(engine)，同時處理 \(min(workers, jobs.count)) 個")
+    log("待轉換 \(jobs.count) 個檔案，使用 \(engine)，" + (compute == .cpu && workers > 1 ? "同時辨識 \(workers) 段" : "同時處理 \(min(workers, jobs.count)) 個"))
 
     let start = Date()
     let r = try Batch(o.models, language: o.language, compute: compute, workers: workers, wrap: o.wrap).run(jobs)

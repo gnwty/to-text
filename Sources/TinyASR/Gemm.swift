@@ -4,7 +4,7 @@ import AppleBackend
 
 // Float32 矩陣乘法：
 // - Apple 平台：Accelerate 的 cblas_sgemm，由系統決定使用 CPU 的哪些運算單元與核心數
-// - 其他平台：純 Swift 核心，權重預先排成每 16 個輸出一組的長條（panel），一次算 4 列 x 16 行
+// - 其他平台，或 CPU.usesAccelerate 為 false：純 Swift 核心，權重預先排成每 16 個輸出一組的長條（panel），一次算 4 列 x 16 行
 
 private typealias V = SIMD16<Float>
 
@@ -59,21 +59,18 @@ final class Packed: @unchecked Sendable {
     let gpu: GPUTensor? // 有值時，p 是它的內容，由它配置與釋放
     private let p: MPtr
 
-    #if canImport(AppleBackend)
-    private static let blas = true
-    #else
-    private static let blas = false
-    #endif
+    private let blas: Bool // 排列方式：原樣交給 Accelerate，或純 Swift 核心的長條
 
     private init(n: Int, k: Int, transposed: Bool, gpu: GPUTensor?) {
         self.n = n
         self.k = k
         self.transposed = transposed
         self.gpu = gpu
+        blas = gpu != nil || CPU.usesAccelerate // GPU 只認得原本的排列
         #if canImport(AppleBackend)
         if let gpu { p = gpu.contents(); return }
         #endif
-        let size = max(Packed.blas ? n * k : (n + 15) / 16 * k * 16, 1)
+        let size = max(blas ? n * k : (n + 15) / 16 * k * 16, 1)
         let align = 64, bytes = (size * 4 + align - 1) / align * align
         p = UnsafeMutableRawPointer.allocate(byteCount: bytes, alignment: align).bindMemory(to: Float.self, capacity: bytes / 4)
         p.initialize(repeating: 0, count: bytes / 4)
@@ -106,7 +103,7 @@ final class Packed: @unchecked Sendable {
     convenience init(rows src: CPtr, _ n: Int, _ k: Int, stride: Int? = nil, memory: GPUTensor? = nil) {
         self.init(n: n, k: k, transposed: false, gpu: memory)
         let st = stride ?? k
-        if Packed.blas {
+        if blas {
             for j in 0..<n { (p + j * k).update(from: src + j * st, count: k) }
             return
         }
@@ -120,7 +117,7 @@ final class Packed: @unchecked Sendable {
     /// W 的轉置（k x n）；第 i 列起點是 src + i * stride。
     convenience init(cols src: CPtr, _ k: Int, _ n: Int, stride: Int, memory: GPUTensor? = nil) {
         self.init(n: n, k: k, transposed: true, gpu: memory)
-        if Packed.blas {
+        if blas {
             for i in 0..<k { (p + i * n).update(from: src + i * stride, count: n) }
             return
         }
@@ -173,12 +170,15 @@ final class Packed: @unchecked Sendable {
     func multiply(_ a: CPtr, _ m: Int, bias: CPtr? = nil, into out: MPtr) {
         if m == 0 { return }
         #if canImport(AppleBackend)
-        for r in 0..<m {
-            let o = out + r * n
-            if let bias { o.update(from: bias, count: n) } else { o.update(repeating: 0, count: n) }
+        if blas {
+            for r in 0..<m {
+                let o = out + r * n
+                if let bias { o.update(from: bias, count: n) } else { o.update(repeating: 0, count: n) }
+            }
+            TTXMultiply(a, p, transposed, m, n, k, out)
+            return
         }
-        TTXMultiply(a, p, transposed, m, n, k, out)
-        #else
+        #endif
         let np = (n + 15) / 16
         let work = m * n * k
         if m >= 16 {
@@ -187,7 +187,6 @@ final class Packed: @unchecked Sendable {
             let g = 32
             parallelFor((np + g - 1) / g, work: work) { b in self.core(a, m, b * g, min(b * g + g, np), bias, out) }
         }
-        #endif
     }
 
     func multiply(_ a: CPtr, _ m: Int, bias: CPtr? = nil) -> [Float] {

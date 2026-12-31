@@ -8,6 +8,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: Accelerate
 
+/// 目前的執行緒呼叫 Accelerate 時是否只用一個核心。macOS 14 沒有這個功能，要改用環境變數 VECLIB_MAXIMUM_THREADS。
+FOUNDATION_EXPORT void TTXSetSingleThreaded(BOOL single);
+
 /// out（m x n）+= a（m x k）x W^T。transposed 為真時 w 存的是 W^T（k x n），否則是 W（n x k）。
 FOUNDATION_EXPORT void TTXMultiply(const float *a, const float *w, BOOL transposed, NSInteger m, NSInteger n, NSInteger k, float *out);
 

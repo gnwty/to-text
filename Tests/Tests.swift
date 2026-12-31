@@ -199,3 +199,87 @@ func oneSentencePerLine(_ text: String, _ lines: [String]) {
     // 泰文以空格分隔子句
     #expect(Lines.format("ภาษาไทย เป็นภาษา", width: 9) == "ภาษาไทย\nเป็นภาษา")
 }
+
+// MARK: 長音訊分段
+
+/// 以樣本值代表語音（1）與靜音（0）。quiet：各段靜音的起訖（以 512 個樣本為單位）
+private func speech(_ chunks: Int, quiet: [Range<Int>]) -> [Float] {
+    var x = [Float](repeating: 1, count: chunks * VAD.chunk + 100) // 結尾不足一個單位
+    for q in quiet { for i in (q.lowerBound * VAD.chunk)..<(q.upperBound * VAD.chunk) { x[i] = 0 } }
+    return x
+}
+
+private func cut(_ x: [Float], by size: Int = 960_000) -> [Cutter.Segment] {
+    var c = Cutter { $0.first! > 0 }, out: [Cutter.Segment] = []
+    for i in stride(from: 0, to: x.count, by: size) { out += c.push(Array(x[i..<min(i + size, x.count)])) }
+    return out + c.finish()
+}
+
+/// 1 秒是 31.25 個單位；目標點 60 秒是第 1875 個，前後 15 秒是第 1406 到 2344 個。
+@Test(arguments: [
+    // 短於 90 秒不切
+    (2812, [1870..<1900], []),
+    // 取最長的靜音，切在正中間；範圍外更長的靜音不算
+    (2900, [1000..<1300, 1500..<1520, 1800..<1840, 2000..<2012, 2500..<2700], [1820 * 512]),
+    // 9 個單位是 0.288 秒，不足 0.3 秒，不切；10 個單位可以
+    (2900, [1870..<1879], []),
+    (2900, [1870..<1880], [1875 * 512]),
+    // 第一個目標點沒有靜音，與下一段合併
+    (6000, [1870..<1875, 3700..<3721], [(3700 + 3721) * 256]),
+    // 長靜音跨過好幾個目標點，只切一次
+    (9400, [1500..<6100], [3800 * 512]),
+    // 到結尾都是靜音
+    (2900, [1900..<2900], []),
+] as [(Int, [Range<Int>], [Int])])
+func cutsAtLongestSilence(_ chunks: Int, _ quiet: [Range<Int>], _ cuts: [Int]) {
+    let x = speech(chunks, quiet: quiet)
+    // 切點與每次送入多少聲音無關
+    for size in [960_000, 12_345, 5_000_000] {
+        let s = cut(x, by: size)
+        #expect(s.dropFirst().map(\.start) == cuts)
+        #expect(s.flatMap(\.audio) == x) // 首尾相接，不重疊也不遺漏
+        var at = 0
+        for p in s { #expect(p.start == at); at += p.audio.count }
+    }
+}
+
+private final class FakeSource: AudioSource {
+    private var left: [[Float]], broken: Bool
+    let duration = 0.0
+    init(_ x: [Float], broken: Bool = false) {
+        left = stride(from: 0, to: x.count, by: 960_000).map { Array(x[$0..<min($0 + 960_000, x.count)]) }
+        self.broken = broken
+    }
+    func rewind() {}
+    func next() throws -> [Float]? {
+        if left.isEmpty, broken { throw ASRError("讀取中斷") }
+        return left.isEmpty ? nil : left.removeFirst()
+    }
+}
+
+/// 不論完成順序，都依段號合併並加上起點；一段失敗則整個檔案失敗，但不影響其他檔案。
+@Test(arguments: [1, 2, 4, 8])
+func mergesSegmentsInOrder(_ workers: Int) throws {
+    let x = speech(11000, quiet: [1870..<1890, 3740..<3760, 5620..<5640, 7490..<7510, 9370..<9390]), cuts = cut(x).map(\.start)
+    #expect(cuts.count == 6)
+    let lock = NSLock()
+    nonisolated(unsafe) var results: [Int: Result<[Word], any Error>] = [:]
+    nonisolated(unsafe) var ends = 0
+    let events = SegmentQueue.Events(begin: { _ in }, progress: { _, _ in }, end: { f, r in lock.withLock { results[f] = r; ends += 1 } })
+    SegmentQueue(files: 5, workers: workers, events: events, open: { f in
+        if f == 3 { throw ASRError("打不開") }
+        return FakeSource(f == 1 ? Array(x.prefix(16000)) : x, broken: f == 4)
+    }, cutter: { Cutter { $0.first! > 0 } }, recognize: { f, s, last, _ in
+        let k = cuts.firstIndex(of: s.start)!
+        usleep(UInt32((6 - k) * 3000)) // 前面的段落較晚完成
+        if f == 2, k == 3 { throw ASRError("第 3 段失敗") }
+        #expect(last == (f == 1 || k == 5))
+        return SegmentText(start: Double(s.start) / 16000, pieces: [[Word(text: "w\(k)", start: 1, end: 2, join: false)]], ended: k != 1)
+    }, merge: { mergeSegments($1, nil, "en") }).run()
+    #expect(ends == 5)
+    let all = try #require(try results[0]?.get())
+    #expect(all.map(\.text) == ["W0", "W1", "w2", "W3", "W4", "W5"]) // 前一段在句中結束時不大寫
+    #expect(all.map(\.start) == cuts.map { Double($0) / 16000 + 1 })
+    #expect(try results[1]?.get().map(\.text) == ["W0"])
+    for f in 2...4 { #expect(throws: ASRError.self) { try results[f]!.get() } }
+}

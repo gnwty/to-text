@@ -14,7 +14,7 @@ typealias CPtr = UnsafePointer<Float>
 
 /// 工作量夠大才分到多個核心；各 i 必須互相獨立。
 func parallelFor(_ n: Int, work: Int, _ body: (Int) -> Void) {
-    if n <= 1 || work < 400_000 {
+    if n <= 1 || work < 400_000 || CPU.isSingleCore {
         for i in 0..<n { body(i) }
     } else {
         struct Body: @unchecked Sendable { let run: (Int) -> Void }

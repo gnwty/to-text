@@ -25,19 +25,31 @@ public final class Transcriber {
     private var audio: [Float] = [], voice: [Bool] = [] // 都從 base 格開始
     private var base = 0, ended = false
     private var vadState = VADState(), vadIn = false, vadDone = 0
-    private var open = 0, ctx = 0, eouTried = 0, sentenceEnded = true, lastEnd = 0.0
+    private var open = 0, ctx = 0, eouTried = 0, lastEnd = 0.0
+    private let formats: Bool, continues: Bool
     private var para = ParagraphState(), pending: [[Word]] = [], eof = false
+
+    /// 目前輸出的最後一句是否已經結束
+    private(set) var sentenceEnded = true
 
     /// 每處理完一段就回報目前位置（秒）
     public var onProgress: ((Double) -> Void)?
 
-    public init(_ m: Models, language: String, beam: Int = 4) throws {
+    public convenience init(_ m: Models, language: String, beam: Int = 4) throws {
+        try self.init(m, language: language, beam: beam, segment: nil)
+    }
+
+    /// segment：只辨識長音訊的其中一段時，它是不是第一段、最後一段。這時不分段，由 mergeSegments 處理；
+    /// 不是最後一段時，句子可能在下一段繼續，所以不補刪節號。
+    init(_ m: Models, language: String, beam: Int = 4, segment: (first: Bool, last: Bool)?) throws {
         func norm(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "_", with: "-") }
         let codes = m.languages.map(norm), want = norm(language)
         guard let k = codes.firstIndex(of: want) ?? codes.firstIndex(where: { $0.split(separator: "-").first.map(String.init) == want }) else {
             throw ASRError("這個模型沒有語言 \(language)，可用：\(m.languages.joined(separator: " "))")
         }
         (self.m, asr, lang, info, self.beam) = (m, m.asr, k, m.asr.langs[k], max(beam, 1))
+        (formats, continues) = (segment == nil, segment?.last == false)
+        if segment?.first == false { sentenceEnded = false } // 要不要大寫，合併時才知道
     }
 
     public func push(_ pcm: [Float]) { if !ended { audio += pcm } }
@@ -51,7 +63,7 @@ public final class Transcriber {
 
     /// 下一個完成的片段；nil 表示需要更多聲音（或已全部完成）。
     public func next() -> [Word]? {
-        guard let pm = m.paragraphs else { return decodeNext() }
+        guard formats, let pm = m.paragraphs else { return decodeNext() }
         // 分段模型需要後文：先備妥最多 4 個後續片段
         while !eof, pending.count < 5, pending.isEmpty || para.readsLookahead(pending[0]) {
             if let w = decodeNext() { pending.append(w) } else if ended { eof = true } else { return nil }
@@ -198,7 +210,7 @@ public final class Transcriber {
                         if let p = asr.endOfTurn(audio: turn, lang) {
                             var w = l
                             while w.last == info.fullStop { w.removeLast() }
-                            ws[i].w = trimTrailing(w, info) + (p > 0.5 ? [info.fullStop] : [".", ".", "."])
+                            ws[i].w = p > 0.5 ? trimTrailing(w, info) + [info.fullStop] : continues ? w : trimTrailing(w, info) + [".", ".", "."]
                         }
                     }
                 }

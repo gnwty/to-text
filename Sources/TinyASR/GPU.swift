@@ -15,6 +15,28 @@ public enum Compute: Sendable {
     public static var gpuError: String? { GPU.shared?.lastError }
 }
 
+/// CPU 的運算方式
+public enum CPU {
+    #if canImport(AppleBackend)
+    /// 用 Accelerate 做矩陣乘法，否則用純 Swift 核心。只能在載入模型之前設定。
+    public nonisolated(unsafe) static var usesAccelerate = true
+    #else
+    static let usesAccelerate = false
+    #endif
+
+    /// 目前的執行緒是否不再把運算分到其他核心
+    @TaskLocal static var isSingleCore = false
+
+    /// body 之內的運算只用目前這個核心；用於外層已經平行的時候。
+    public static func singleCore<R>(_ body: () throws -> R) rethrows -> R {
+        #if canImport(AppleBackend)
+        TTXSetSingleThreaded(true)
+        defer { TTXSetSingleThreaded(false) }
+        #endif
+        return try $isSingleCore.withValue(true, operation: body)
+    }
+}
+
 /// 不改動的向量；使用 GPU 時另存一份給著色器讀。
 struct Vec: Sendable {
     var v: [Float]

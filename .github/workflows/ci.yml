@@ -16,7 +16,7 @@ jobs:
     runs-on: macos-15 # Apple silicon
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.app/Contents/Developer # 支援的最舊編譯器
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6 # v6.0.3 起支援本 repo 的 SHA-256 格式
       # 更新 FFmpeg：刪除 Vendor/FFmpeg.xcframework 後推送，由這裡重建
@@ -37,6 +37,23 @@ jobs:
           ! grep "warning:" build.log
       - run: swift test -c release -Xswiftc -enable-testing
       - run: scripts/verify.sh cpu
+      # 暫時：與修改前的執行檔比對，並比較各種設定的速度
+      - if: ${{ !cancelled() }}
+        run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu || true
+          for f in Obama lei-jun-test; do curl -fsSLO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$f.wav; done
+          new=.build/release/to-text status=0
+          for x in "Obama en" "lei-jun-test zh-Hans"; do
+            set -- $x
+            bin/to-text $1.wav $1-old.txt --lang $2 --compute cpu --jobs 1
+            for o in "--jobs 1" "--jobs 2" "--jobs 4" "--jobs 8" "--jobs 2 --no-accelerate" "--jobs 8 --no-accelerate"; do $new $1.wav "$1${o// /}.txt" --lang $2 --compute cpu $o 2>/dev/null; done
+            cmp $1-old.txt $1--jobs1.txt && echo "舊版相同 $1" || status=1
+            cmp $1--jobs2.txt $1--jobs4.txt && cmp $1--jobs2.txt $1--jobs8.txt && echo "段數相同 $1" || status=1
+            cmp $1--jobs2--no-accelerate.txt $1--jobs8--no-accelerate.txt && echo "純 Swift 段數相同 $1" || status=1
+            diff $1--jobs2.txt $1--jobs2--no-accelerate.txt && echo "兩種運算相同 $1" || true
+          done
+          scripts/bench.sh Obama.wav en
+          exit $status
       - id: source
         run: scripts/verify.sh gpu
       # 隨 repo 發佈的執行檔，要在重新建置覆蓋它之前測

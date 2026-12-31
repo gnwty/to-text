@@ -52,4 +52,30 @@ for compute in ${*:-cpu gpu}; do
         if [ "$got" = "$(expect $n)" ]; then echo "相同 $n"; else echo "不同 ${n}：$got"; status=1; fi
     done
 done
+
+# 長音訊分段（只用 CPU）：jfk 與 en 交替 8 次。各種段數的輸出要逐字相同，切點前後不能漏字、重複或調換順序
+case " ${*:-cpu} " in *" cpu "*)
+    echo "== 分段"
+    python3 - $work <<'PY'
+import sys, wave
+folder = sys.argv[1]
+parts = [wave.open(f"{folder}/audio/{n}.wav") for n in ("jfk", "en")]
+data = b"".join(p.readframes(p.getnframes()) + bytes(16000) for p in parts) # 每句後面加 0.5 秒靜音
+out = wave.open(f"{folder}/long.wav", "wb")
+out.setparams((1, 2, 16000, 0, "NONE", ""))
+out.writeframes(data * 8)
+PY
+    words() { tr -d '\n .,' | tr '[:upper:]' '[:lower:]'; } # 只比文字，標點與大小寫會隨前後文改變
+    want=$(for _ in 1 2 3 4 5 6 7 8; do expect jfk; expect en; done | words)
+    for options in "--jobs 1" "--jobs 2" "--jobs 4" "--jobs 8" "--jobs 1 --no-accelerate" "--jobs 2 --no-accelerate" "--jobs 4 --no-accelerate"; do
+        name="$work/long ${options// /}.txt"
+        rm -f "$name"
+        "$bin" $work/long.wav "$name" --lang en --compute cpu --wrap 0 $options 2>&1 | tail -1 || status=1
+        if [ "$(words <"$name")" = "$want" ]; then echo "相同 long $options"; else echo "不同 long ${options}：$(cat "$name")"; status=1; fi
+    done
+    same() { if cmp "$work/long $1.txt" "$work/long $2.txt"; then echo "相同 $1 $2"; else status=1; fi; }
+    same --jobs2 --jobs4
+    same --jobs2 --jobs8
+    same --jobs2--no-accelerate --jobs4--no-accelerate ;;
+esac
 exit $status
