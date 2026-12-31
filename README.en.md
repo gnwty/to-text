@@ -71,19 +71,19 @@ Press Control-C to stop at any time. Run the same command again to pick up where
 This step is optional. Once installed, the program runs from any folder, and you can delete the downloaded project folder. Run this in the project folder:
 
 ```bash
-./install.sh
+scripts/install.sh
 ```
 
 | Location | Contents |
 |---|---|
-| `/opt/to-text-bin/to-text` | The executable. Installing it asks for an administrator password |
+| `/opt/to-text/bin/to-text` | The executable. Installing it asks for an administrator password |
 | `~/.to-text/models/` | Models |
 | `~/.to-text/config` | Settings file |
 
 To run it by typing just `to-text`, run this command and then reopen Terminal:
 
 ```bash
-echo 'export PATH="/opt/to-text-bin:$PATH"' >> ~/.zprofile
+echo 'export PATH="/opt/to-text/bin:$PATH"' >> ~/.zprofile
 ```
 
 The settings file holds default options, one per line, written as on the command line but with no quotation marks around paths. Lines starting with `#` are ignored. Options on the command line take priority. The file is also read when you run `bin/to-text` inside the project. For example:
@@ -93,7 +93,7 @@ The settings file holds default options, one per line, written as on the command
 --wrap 0
 ```
 
-To update, download the new version and run `./install.sh` again. Your settings file is kept, and any models you deleted are added back. To uninstall, delete `/opt/to-text-bin` and `~/.to-text`.
+To update, download the new version and run `scripts/install.sh` again. Your settings file is kept, and any models you deleted are added back. To uninstall, delete `/opt/to-text` and `~/.to-text`.
 
 ## Common tasks
 
@@ -258,7 +258,7 @@ To update, go back to the parent folder and repeat step 1. The models you downlo
 |---|---|
 | macOS says it can't open the program or verify the developer | Run the command in step 3 of "Download without git", or see [Download from Releases](#download-from-releases) if you got it there |
 | `no such file or directory: bin/to-text` | You are not in the project folder. Go there with `cd` first |
-| 找不到模型資料夾 (models folder not found) | Keep the executable inside the project, install it with `./install.sh`, or pass `--models`. If you downloaded from Releases, [download the models](#download-from-releases) too |
+| 找不到模型資料夾 (models folder not found) | Keep the executable inside the project, install it with `scripts/install.sh`, or pass `--models`. If you downloaded from Releases, [download the models](#download-from-releases) too |
 | The wrong language was detected | Set the language with `--lang` |
 | A file was skipped | It already has a TXT. Add `--force` to convert it again |
 | You suspect a GPU result is wrong | Run again with `--compute cpu --force` and compare |
@@ -267,13 +267,12 @@ To update, go back to the parent folder and repeat step 1. The models you downlo
 
 ```
 to-text/
-├── install.sh System-wide installer
 ├── bin/       Executable
 ├── models/    Models
 ├── Sources/   Source code
 ├── Tests/     Tests and samples
 ├── Vendor/    FFmpeg library
-└── scripts/   Build, model download, verification, and benchmark
+└── scripts/   Install, build, model download, verification, and benchmark
 ```
 
 ## Building from source
