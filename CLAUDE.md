@@ -57,7 +57,7 @@ TO_TEXT=bin/to-text scripts/verify.sh
 - `scripts/bench.sh` 比較 `--jobs` 與 `--no-accelerate` 的速度。預設的 4 段加 Accelerate 是暫定值，還沒有在實機上測速。CI 的虛擬 M1（3 核心）轉 334 秒英文的結果：4 段加 `--no-accelerate` 11.4 秒，4 段 16.1 秒，1 段加 `--no-accelerate` 20.5 秒，1 段 30.5 秒；6、8 段與 4 段相近。實機結果相同時，應改以純 Swift 為預設。
 - `bin/to-text` 不會自動更新。改了 `Sources/` 之後，下載 CI 的 artifact「bin」（由 `scripts/build-bin.sh` 建置），以可執行權限提交，並等 CI 通過。
 - 使用者允許自動建立與合併 PR：最新提交的 CI 全部通過、沒有衝突、沒有未處理的留言時，用 squash 合併。
-- 發佈 release：在 GitHub 的 Actions 手動執行「發佈」（`.github/workflows/release.yml`）並輸入版本，例如 `v1.0.0`。
+- 發佈 release：在 GitHub 的 Actions 手動執行「發佈」（`.github/workflows/release.yml`）並輸入版本，例如 `v1.0.0`。兩份 README 的下載指令用到 `to-text-macos-arm64.zip` 這個檔名與其中的 `to-text/` 資料夾，也從 `main` 的 `models/` 下載模型，改動時要一起改。
 - CI 只在 GitHub 的 macOS 15 runner（Apple silicon、Xcode 16.0）執行以上全部。它的 GPU 是虛擬的，速度不能代表實機。
 - 多個執行緒同時編碼 MPS 矩陣乘法會偶爾算錯（誤差可達 1 以上），所以 `Metal.m` 的 `multiply` 用鎖限制一次編碼一個，不要移除。依據：同一台 macOS 15 runner 上，不加鎖 5 次測試失敗 4 次，加鎖、測試不並行、不用 MPS 都全部通過；每次用全新的暫存記憶體仍會失敗。MPS 內部的確切原因不明，實機與 macOS 26 未測。檢查方法：`swift test -c release -Xswiftc -enable-testing --filter Agree`，要多跑幾次。CI 依使用者要求不測 macOS 26。
 

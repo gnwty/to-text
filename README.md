@@ -27,6 +27,8 @@ git clone --depth 1 https://github.com/gnwty/to-text.git
 
 如果系統詢問是否安裝「命令列開發者工具」（內含 git），可以同意安裝後再執行一次，或改用[不使用 git 的方法](#不使用-git)。
 
+只需要少數語言時，可以[從 Release 下載](#從-release-下載)執行檔，再下載需要的模型，中文加英文約 80 MB。
+
 ### 2. 進入資料夾
 
 ```bash
@@ -218,13 +220,43 @@ bin/to-text ~/Music/錄音 --compute gpu --force
 
 4. 從[步驟 3](#3-準備音訊或影片) 繼續。
 
+## 從 Release 下載
+
+[Release](https://github.com/gnwty/to-text/releases/latest) 的 `to-text-macos-arm64.zip` 只有執行檔，不含模型，模型要另外下載。同一頁的 `ffmpeg-*.tar.xz` 是 FFmpeg 的原始碼，不需要下載。
+
+1. 在終端機下載執行檔並解壓縮，得到 `to-text` 資料夾：
+
+   ```bash
+   curl -fLO https://github.com/gnwty/to-text/releases/latest/download/to-text-macos-arm64.zip
+   unzip -o to-text-macos-arm64.zip
+   cd to-text
+   ```
+
+2. 下載模型。下面的指令包含中文與英文：
+
+   ```bash
+   curl -fL --create-dirs --output-dir models --remote-name-all "https://github.com/gnwty/to-text/raw/main/models/{silero_vad.onnx,tinylid.bin,tinypar.tpar,zh.tzf,en-ru-uk.tzf}.gz"
+   ```
+
+   其他語言把 `zh.tzf,en-ru-uk.tzf` 換成[語言](#語言)表中的模型名稱，每個都要加上 `.tzf`，用逗號分隔，不加空格。自動判斷時只會從已下載的語言中選。
+
+3. 開始轉換。執行檔就在這個資料夾，所以本頁其他指令中的 `bin/to-text` 都要改成 `./to-text`：
+
+   ```bash
+   ./to-text ~/Music/錄音
+   ```
+
+改用瀏覽器下載 ZIP 時，執行檔會被 macOS 擋下，在 `to-text` 資料夾內執行一次 `xattr -d com.apple.quarantine to-text` 解除。
+
+更新時，回到上一層資料夾，再執行一次第 1 步，已下載的模型會保留。這個方式不含 `install.sh`，要[安裝到系統](#安裝到系統)請下載完整專案。
+
 ## 常見問題
 
 | 情況 | 處理方法 |
 |---|---|
-| 顯示無法打開或無法驗證開發者 | 執行上面「不使用 git」第 3 步的指令 |
+| 顯示無法打開或無法驗證開發者 | 執行上面「不使用 git」第 3 步的指令；從 Release 下載的，見[該節](#從-release-下載) |
 | `no such file or directory: bin/to-text` | 目前不在專案資料夾，先用 `cd` 進入 |
-| 顯示「找不到模型資料夾」 | 執行檔要留在專案內，或執行 `./install.sh` 安裝，或用 `--models` 指定模型的位置 |
+| 顯示「找不到模型資料夾」 | 執行檔要留在專案內，或執行 `./install.sh` 安裝，或用 `--models` 指定模型的位置；從 Release 下載的，要另外[下載模型](#從-release-下載) |
 | 辨識成別的語言 | 加上 `--lang` 指定語言 |
 | 檔案被略過 | 已有 TXT；要重新轉換請加 `--force` |
 | 懷疑 GPU 的結果有誤 | 加上 `--compute cpu --force` 重跑一次比較 |
