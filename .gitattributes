@@ -1,0 +1,4 @@
+# 已壓縮的模型：不做差異比對與差異壓縮
+models/*.gz binary -delta
+bin/to-text binary
+*.a binary

@@ -1,0 +1,59 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15 # Apple silicon
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.app/Contents/Developer # 支援的最舊編譯器
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6 # v6.0.3 起支援本 repo 的 SHA-256 格式
+      # 更新 FFmpeg：刪除 Vendor/FFmpeg.xcframework 後推送，由這裡重建
+      - id: ffmpeg
+        run: |
+          if [ -d Vendor/FFmpeg.xcframework ]; then exit 0; fi
+          scripts/build-ffmpeg.sh
+          echo "built=1" >> "$GITHUB_OUTPUT"
+      - if: steps.ffmpeg.outputs.built
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg
+          path: Vendor
+      - run: |
+          set -o pipefail
+          swift --version
+          swift build -c release 2>&1 | tee build.log
+          ! grep "warning:" build.log
+      - run: swift test -c release -Xswiftc -enable-testing
+      - run: scripts/verify.sh cpu
+      - id: source
+        run: scripts/verify.sh gpu
+      # 隨 repo 發佈的執行檔，要在重新建置覆蓋它之前測
+      - run: |
+          if [ ! -e bin/to-text ]; then echo "還沒有執行檔，由下面的步驟建置"; exit 0; fi
+          codesign --verify --strict bin/to-text
+          TO_TEXT=bin/to-text scripts/verify.sh
+      # 命令列用法改變時，舊執行檔會在上一步失敗；只要原始碼通過測試，仍要產生新的執行檔
+      - id: rebuild
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          scripts/build-bin.sh
+          file bin/to-text
+          otool -L bin/to-text
+          vtool -show-build bin/to-text
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.rebuild.outcome == 'success' }}
+        with:
+          name: bin
+          path: bin/to-text
