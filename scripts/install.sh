@@ -1,9 +1,9 @@
 #!/bin/bash
-# 安裝到這台 Mac：執行檔放 /opt/to-text-bin/，模型與設定檔放 ~/.to-text/。用法：./install.sh
+# 安裝到這台 Mac：執行檔放 /opt/to-text/bin/，模型與設定檔放 ~/.to-text/。用法：scripts/install.sh
 # 重複執行就是更新：會更新執行檔與模型，不會改動已有的設定檔。不要加 sudo，需要時會自己詢問密碼。
 set -euo pipefail
-cd "$(dirname "$0")"
-bin=/opt/to-text-bin
+cd "$(dirname "$0")/.."
+bin=/opt/to-text/bin
 home=$HOME/.to-text
 
 fail() { echo "$1" >&2; exit 1; }
@@ -37,7 +37,7 @@ fi
 echo "安裝執行檔到 ${bin}（需要管理者密碼）..."
 sudo mkdir -p "$bin"
 sudo cp bin/to-text "$bin/to-text.part"
-sudo chmod 755 "$bin" "$bin/to-text.part"
+sudo chmod 755 "$(dirname "$bin")" "$bin" "$bin/to-text.part"
 sudo xattr -d com.apple.quarantine "$bin/to-text.part" 2>/dev/null || true # 用瀏覽器下載 ZIP 時才有
 sudo mv -f "$bin/to-text.part" "$bin/to-text"
 

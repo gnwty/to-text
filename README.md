@@ -69,19 +69,19 @@ bin/to-text ~/Music/錄音
 這一步可以省略。安裝後在任何資料夾都能執行，也可以刪除下載的專案資料夾。在專案資料夾內執行：
 
 ```bash
-./install.sh
+scripts/install.sh
 ```
 
 | 位置 | 內容 |
 |---|---|
-| `/opt/to-text-bin/to-text` | 執行檔，安裝時需要輸入管理者密碼 |
+| `/opt/to-text/bin/to-text` | 執行檔，安裝時需要輸入管理者密碼 |
 | `~/.to-text/models/` | 模型 |
 | `~/.to-text/config` | 設定檔 |
 
 要直接輸入 `to-text` 執行，先執行下面的指令，再重新打開終端機：
 
 ```bash
-echo 'export PATH="/opt/to-text-bin:$PATH"' >> ~/.zprofile
+echo 'export PATH="/opt/to-text/bin:$PATH"' >> ~/.zprofile
 ```
 
 設定檔存放預設選項，一行一個，寫法與命令列相同，路徑不必加引號；`#` 開頭的行不生效。命令列指定的選項優先。在專案內執行 `bin/to-text` 時也會讀取。例如：
@@ -91,7 +91,7 @@ echo 'export PATH="/opt/to-text-bin:$PATH"' >> ~/.zprofile
 --wrap 0
 ```
 
-更新時，下載新版本後再執行一次 `./install.sh`，設定檔會保留，刪除過的模型會重新加入。要移除時，刪除 `/opt/to-text-bin` 與 `~/.to-text`。
+更新時，下載新版本後再執行一次 `scripts/install.sh`，設定檔會保留，刪除過的模型會重新加入。要移除時，刪除 `/opt/to-text` 與 `~/.to-text`。
 
 ## 常見用法
 
@@ -256,7 +256,7 @@ bin/to-text ~/Music/錄音 --compute gpu --force
 |---|---|
 | 顯示無法打開或無法驗證開發者 | 執行上面「不使用 git」第 3 步的指令；從 Release 下載的，見[該節](#從-release-下載) |
 | `no such file or directory: bin/to-text` | 目前不在專案資料夾，先用 `cd` 進入 |
-| 顯示「找不到模型資料夾」 | 執行檔要留在專案內，或執行 `./install.sh` 安裝，或用 `--models` 指定模型的位置；從 Release 下載的，要另外[下載模型](#從-release-下載) |
+| 顯示「找不到模型資料夾」 | 執行檔要留在專案內，或執行 `scripts/install.sh` 安裝，或用 `--models` 指定模型的位置；從 Release 下載的，要另外[下載模型](#從-release-下載) |
 | 辨識成別的語言 | 加上 `--lang` 指定語言 |
 | 檔案被略過 | 已有 TXT；要重新轉換請加 `--force` |
 | 懷疑 GPU 的結果有誤 | 加上 `--compute cpu --force` 重跑一次比較 |
@@ -265,13 +265,12 @@ bin/to-text ~/Music/錄音 --compute gpu --force
 
 ```
 to-text/
-├── install.sh 安裝到系統
 ├── bin/       執行檔
 ├── models/    模型
 ├── Sources/   原始碼
 ├── Tests/     測試與樣本
 ├── Vendor/    FFmpeg 函式庫
-└── scripts/   建置、下載模型、驗證與測速
+└── scripts/   安裝、建置、下載模型、驗證與測速
 ```
 
 ## 自行建置

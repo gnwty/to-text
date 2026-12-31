@@ -8,7 +8,7 @@
 - 目標是 Apple silicon。依檔案數選擇 GPU（Metal）或 CPU（Accelerate）。
 - 模型放專案內的 `models/`。音訊資料夾由使用者在命令列指定，文字存到該資料夾內自動建立的 `text/`；專案內不設 `audio/`、`text/`，也沒有另外指定輸出資料夾的選項。全部模型與執行檔 `bin/to-text` 依使用者要求放進版本控制，clone 後即可使用。
 - 程式本身不連網；重新下載模型由 `scripts/download-models.sh` 負責。
-- `install.sh` 依使用者指定的位置安裝：執行檔 `/opt/to-text-bin/`，模型與設定檔 `~/.to-text/models`、`~/.to-text/config`。設定檔的內容就是命令列選項，一行一個，先於命令列解析；`verify.sh` 與 `bench.sh` 改掉 `HOME`，避免受它影響。
+- `scripts/install.sh` 依使用者指定的位置安裝：執行檔 `/opt/to-text/bin/`，模型與設定檔 `~/.to-text/models`、`~/.to-text/config`。設定檔的內容就是命令列選項，一行一個，先於命令列解析；`verify.sh` 與 `bench.sh` 改掉 `HOME`，避免受它影響。
 - 模型直接存在 git，不用 Git LFS：每個檔案小於 GitHub 的 100 MB 上限，而 LFS 有流量配額，clone 的人也要另外安裝。每次更新模型都會讓 repo 永久變大，非必要不更新。
 - 程式訊息與文件用繁體中文，README 另有美國英文版。
 - 目錄結構以簡約為主。沿用的代碼與模型，授權檔放在各自的目錄（`Sources/TinyASR/`、`models/`、`Vendor/`），不放根目錄。
