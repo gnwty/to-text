@@ -2,6 +2,7 @@
 # 用公開樣本核對辨識結果。用法：scripts/verify.sh [cpu|gpu ...]（預設兩種都測）
 # 預設測 .build/release/to-text（先執行 swift build -c release）；要測其他執行檔，設定環境變數 TO_TEXT，例如 bin/to-text
 set -euo pipefail
+export HOME=/var/empty # 不受 ~/.to-text/config 影響
 cd "$(dirname "$0")/.."
 work=.build/verify
 bin=${TO_TEXT:-.build/release/to-text}

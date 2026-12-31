@@ -2,6 +2,7 @@
 # 比較同時辨識的段數與矩陣運算方式，找出這台電腦最快的設定。先執行 swift build -c release，或設定環境變數 TO_TEXT。用法：
 #   scripts/bench.sh 音訊 語言 [次數]      每種設定跑幾次（預設 3），取最快的一次；音訊最好在 10 分鐘以上
 set -euo pipefail
+export HOME=/var/empty # 不受 ~/.to-text/config 影響
 audio=$1 lang=$2 runs=${3:-3}
 bin=${TO_TEXT:-$(dirname "$0")/../.build/release/to-text}
 out=$(mktemp -d)

@@ -64,6 +64,35 @@ Recordings/
 
 Press Control-C to stop at any time. Run the same command again to pick up where you left off: files that already have a TXT are skipped. Do the same after adding new files.
 
+## Install system-wide
+
+This step is optional. Once installed, the program runs from any folder, and you can delete the downloaded project folder. Run this in the project folder:
+
+```bash
+./install.sh
+```
+
+| Location | Contents |
+|---|---|
+| `/opt/to-text-bin/to-text` | The executable. Installing it asks for an administrator password |
+| `~/.to-text/models/` | Models |
+| `~/.to-text/config` | Settings file |
+
+To run it by typing just `to-text`, run this command and then reopen Terminal:
+
+```bash
+echo 'export PATH="/opt/to-text-bin:$PATH"' >> ~/.zprofile
+```
+
+The settings file holds default options, one per line, written as on the command line but with no quotation marks around paths. Lines starting with `#` are ignored. Options on the command line take priority. The file is also read when you run `bin/to-text` inside the project. For example:
+
+```
+--lang en
+--wrap 0
+```
+
+To update, download the new version and run `./install.sh` again. Your settings file is kept, and any models you deleted are added back. To uninstall, delete `/opt/to-text-bin` and `~/.to-text`.
+
 ## Common tasks
 
 Set the language, for example when detection gets it wrong (see [Languages](#languages) for codes):
@@ -95,7 +124,7 @@ bin/to-text recording.m4a result.txt
 | `--gpu-files N` | In `auto` mode, uses the GPU when at least this many files are waiting. The default is 4 |
 | `--jobs N` | On the CPU: number of segments to recognize at once. The default is 4; `1` turns splitting off. See [Long recordings](#long-recordings). On the GPU: number of files to convert at once. The default is 4 |
 | `--no-accelerate` | Uses the built-in matrix code on the CPU instead of Apple's Accelerate |
-| `--models FOLDER` | Uses models from another location. The default is `models` in this project |
+| `--models FOLDER` | Uses models from another location. The default is `models` in this project, or `~/.to-text/models` if there is none |
 | `--help` | Shows help |
 
 ## Supported formats
@@ -197,7 +226,7 @@ bin/to-text ~/Music/Recordings --compute gpu --force
 |---|---|
 | macOS says it can't open the program or verify the developer | Run the command in step 3 of "Download without git" |
 | `no such file or directory: bin/to-text` | You are not in the project folder. Go there with `cd` first |
-| 找不到模型資料夾 (models folder not found) | Keep the executable inside the project, or pass `--models` |
+| 找不到模型資料夾 (models folder not found) | Keep the executable inside the project, install it with `./install.sh`, or pass `--models` |
 | The wrong language was detected | Set the language with `--lang` |
 | A file was skipped | It already has a TXT. Add `--force` to convert it again |
 | You suspect a GPU result is wrong | Run again with `--compute cpu --force` and compare |
@@ -206,6 +235,7 @@ bin/to-text ~/Music/Recordings --compute gpu --force
 
 ```
 to-text/
+├── install.sh System-wide installer
 ├── bin/       Executable
 ├── models/    Models
 ├── Sources/   Source code
