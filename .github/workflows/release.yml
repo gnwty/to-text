@@ -1,0 +1,37 @@
+name: 發佈
+# 在 Actions 頁面手動執行，用目前的 bin/to-text 建立標籤與 GitHub release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本，例如 v1.0.0
+        required: true
+
+permissions:
+  contents: write # 建立標籤與 release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: | # 不下載模型
+            bin
+            scripts
+            Sources
+            Vendor
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "版本格式應為 v1.0.0"; exit 1; }
+          mkdir -p out/to-text
+          cp bin/to-text Vendor/COPYING.LGPLv2.1 out/to-text/
+          cp Sources/TinyASR/LICENSE out/to-text/LICENSE.tinyasr
+          source=$(scripts/build-ffmpeg.sh source) # LGPL：提供執行檔內 FFmpeg 的原始碼
+          (cd out && zip -r to-text-macos-arm64.zip to-text)
+          gh release create "$VERSION" out/to-text-macos-arm64.zip "$source" --target "$GITHUB_SHA" --title "to-text ${VERSION#v}" --generate-notes \
+            --notes "需要 Apple silicon 與 macOS 15 以上，用法見 README。to-text-macos-arm64.zip 只有執行檔，不含模型；ffmpeg-*.tar.xz 是執行檔內 FFmpeg 的原始碼，一般使用不需要下載。"
