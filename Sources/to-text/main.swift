@@ -15,7 +15,9 @@ let usage = """
                   GPU：同時轉換幾個檔案，預設 \(Options.gpuJobs)
   --no-accelerate CPU 改用內建的矩陣運算，不用 Accelerate
   --wrap N        一句一行；句子超過 N 個半形字寬（漢字算 2）時在標點後分行，預設 \(Lines.width)。0 為不分行，只保留分段
-  --models 資料夾  預設為專案內的 models；也可設定環境變數 TINYASR_MODELS
+  --models 資料夾  預設為專案內的 models，沒有時用 ~/.to-text/models；也可設定環境變數 TINYASR_MODELS
+
+設定檔 ~/.to-text/config 可以存放預設選項，一行一個，例如 --lang zh-Hant；命令列的選項優先
 """
 
 struct Failure: Error, CustomStringConvertible { let description: String }
@@ -45,7 +47,10 @@ struct Options {
     /// 句子超過這個寬度才分成多行，0 為不分行
     var wrap = Lines.width
 
-    /// 專案資料夾：目前目錄，或執行檔的上層中，第一個有 models 的；都沒有時取有 Package.swift 的，最後才是目前目錄。
+    /// install.sh 安裝模型與設定檔的位置
+    private static let home = fileURL(ProcessInfo.processInfo.environment["HOME"] ?? "~").appendingPathComponent(".to-text")
+
+    /// 有 models 的資料夾：依序是目前目錄、執行檔的上層、~/.to-text；都沒有時取有 Package.swift 的，最後才是目前目錄。
     private static func project() -> URL {
         let here = fileURL(FileManager.default.currentDirectoryPath)
         var places = [here]
@@ -55,12 +60,32 @@ struct Options {
                 places.append(u)
             }
         }
-        func first(_ names: [String]) -> URL? { places.first { p in names.contains { exists(p.appendingPathComponent($0)) } } }
-        return first(["models/silero_vad.onnx.gz", "models/silero_vad.onnx"]) ?? first(["Package.swift"]) ?? here
+        func first(_ places: [URL], _ names: [String]) -> URL? { places.first { p in names.contains { exists(p.appendingPathComponent($0)) } } }
+        return first(places + [home], ["models/silero_vad.onnx.gz", "models/silero_vad.onnx"]) ?? first(places, ["Package.swift"]) ?? here
+    }
+
+    /// 設定檔的選項，一行一個，選項與內容以空白分隔；沒有設定檔時是空的
+    private static func config(_ file: URL) throws -> [String] {
+        guard exists(file) else { return [] }
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { throw Failure(description: "無法讀取") }
+        var arguments: [String] = []
+        for line in text.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty && !line.hasPrefix("#") {
+            guard line.hasPrefix("--") else { throw Failure(description: "每行要以 -- 開頭：\(line)") }
+            let parts = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            arguments += parts.map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        return arguments
     }
 
     init(_ arguments: [String]) throws {
         models = ProcessInfo.processInfo.environment["TINYASR_MODELS"].map(fileURL) ?? Options.project().appendingPathComponent("models")
+        let file = Options.home.appendingPathComponent("config")
+        do { try parse(Options.config(file)) } catch { throw Failure(description: "設定檔 \(file.path)：\(error)") }
+        guard files.isEmpty else { throw Failure(description: "設定檔 \(file.path) 有多餘的內容：\(files.joined(separator: " "))") }
+        try parse(arguments) // 後讀的優先
+    }
+
+    private mutating func parse(_ arguments: [String]) throws {
         var args = arguments[...]
         func value(_ a: String) throws -> String {
             guard let v = args.popFirst() else { throw Failure(description: "\(a) 缺少內容") }

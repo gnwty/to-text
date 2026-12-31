@@ -57,3 +57,19 @@ jobs:
         with:
           name: bin
           path: bin/to-text
+      # 安裝剛建置的執行檔，在專案外執行，確認找得到模型並讀取設定檔
+      - if: ${{ !cancelled() && steps.rebuild.outcome == 'success' }}
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          audio="$PWD/.build/verify/audio/en.wav"
+          mkdir "$HOME"
+          ./install.sh
+          echo "--lang en" >> "$HOME/.to-text/config"
+          ./install.sh
+          tail -1 "$HOME/.to-text/config" | grep -x -- "--lang en" # 更新時保留設定
+          cd "$RUNNER_TEMP"
+          /opt/to-text-bin/to-text "$audio" en.txt
+          grep "tribal chieftain" en.txt
+          echo "--lang xx" >> "$HOME/.to-text/config"
+          if /opt/to-text-bin/to-text "$audio" xx.txt; then echo "沒有讀取設定檔"; exit 1; fi
+          /opt/to-text-bin/to-text "$audio" en.txt --lang en # 命令列優先

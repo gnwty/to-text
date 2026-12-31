@@ -62,6 +62,35 @@ bin/to-text ~/Music/錄音
 
 中途可以按 Control-C 停止。之後執行同一個指令，會略過已有 TXT 的檔案，接著轉換其餘的檔案；加入新檔案後也是這樣做。
 
+## 安裝到系統
+
+這一步可以省略。安裝後在任何資料夾都能執行，也可以刪除下載的專案資料夾。在專案資料夾內執行：
+
+```bash
+./install.sh
+```
+
+| 位置 | 內容 |
+|---|---|
+| `/opt/to-text-bin/to-text` | 執行檔，安裝時需要輸入管理者密碼 |
+| `~/.to-text/models/` | 模型 |
+| `~/.to-text/config` | 設定檔 |
+
+要直接輸入 `to-text` 執行，先執行下面的指令，再重新打開終端機：
+
+```bash
+echo 'export PATH="/opt/to-text-bin:$PATH"' >> ~/.zprofile
+```
+
+設定檔存放預設選項，一行一個，寫法與命令列相同，路徑不必加引號；`#` 開頭的行不生效。命令列指定的選項優先。在專案內執行 `bin/to-text` 時也會讀取。例如：
+
+```
+--lang zh-Hant
+--wrap 0
+```
+
+更新時，下載新版本後再執行一次 `./install.sh`，設定檔會保留，刪除過的模型會重新加入。要移除時，刪除 `/opt/to-text-bin` 與 `~/.to-text`。
+
 ## 常見用法
 
 指定語言（自動判斷有誤時使用，代碼見[語言](#語言)）：
@@ -93,7 +122,7 @@ bin/to-text 錄音.m4a 結果.txt
 | `--gpu-files N` | `auto` 時，待轉換的檔案達到幾個才用 GPU，預設 4 |
 | `--jobs N` | CPU：同時辨識幾段，預設 4，`1` 為不切段，見[長音訊](#長音訊)。GPU：同時轉換幾個檔案，預設 4 |
 | `--no-accelerate` | CPU 改用內建的矩陣運算，不用 Apple 的 Accelerate |
-| `--models 資料夾` | 使用其他位置的模型，預設為專案內的 `models` |
+| `--models 資料夾` | 使用其他位置的模型，預設為專案內的 `models`，沒有時用 `~/.to-text/models` |
 | `--help` | 顯示說明 |
 
 ## 支援的格式
@@ -195,7 +224,7 @@ bin/to-text ~/Music/錄音 --compute gpu --force
 |---|---|
 | 顯示無法打開或無法驗證開發者 | 執行上面「不使用 git」第 3 步的指令 |
 | `no such file or directory: bin/to-text` | 目前不在專案資料夾，先用 `cd` 進入 |
-| 顯示「找不到模型資料夾」 | 執行檔要留在專案內，或用 `--models` 指定模型的位置 |
+| 顯示「找不到模型資料夾」 | 執行檔要留在專案內，或執行 `./install.sh` 安裝，或用 `--models` 指定模型的位置 |
 | 辨識成別的語言 | 加上 `--lang` 指定語言 |
 | 檔案被略過 | 已有 TXT；要重新轉換請加 `--force` |
 | 懷疑 GPU 的結果有誤 | 加上 `--compute cpu --force` 重跑一次比較 |
@@ -204,6 +233,7 @@ bin/to-text ~/Music/錄音 --compute gpu --force
 
 ```
 to-text/
+├── install.sh 安裝到系統
 ├── bin/       執行檔
 ├── models/    模型
 ├── Sources/   原始碼
