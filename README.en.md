@@ -29,6 +29,8 @@ git clone --depth 1 https://github.com/gnwty/to-text.git
 
 If macOS asks to install the command line developer tools (which include git), you can accept and then run the command again, or [download without git](#download-without-git) instead.
 
+If you only need a few languages, you can [download the executable from Releases](#download-from-releases) and then just the models you need. Chinese plus English is about 80 MB.
+
 ### 2. Go to the folder
 
 ```bash
@@ -220,13 +222,43 @@ bin/to-text ~/Music/Recordings --compute gpu --force
 
 4. Continue from [step 3](#3-gather-your-audio-or-video).
 
+## Download from Releases
+
+`to-text-macos-arm64.zip` on the [Releases](https://github.com/gnwty/to-text/releases/latest) page contains only the executable, so you download the models separately. You don't need `ffmpeg-*.tar.xz` on the same page, which is the FFmpeg source code.
+
+1. In Terminal, download and unzip the executable to get the `to-text` folder:
+
+   ```bash
+   curl -fLO https://github.com/gnwty/to-text/releases/latest/download/to-text-macos-arm64.zip
+   unzip -o to-text-macos-arm64.zip
+   cd to-text
+   ```
+
+2. Download the models. This command gets English (with Russian and Ukrainian) and Chinese:
+
+   ```bash
+   curl -fL --create-dirs --output-dir models --remote-name-all "https://github.com/gnwty/to-text/raw/main/models/{silero_vad.onnx,tinylid.bin,tinypar.tpar,en-ru-uk.tzf,zh.tzf}.gz"
+   ```
+
+   For other languages, replace `en-ru-uk.tzf,zh.tzf` with model names from [Languages](#languages). Add `.tzf` to each one and separate them with commas, without spaces. Detection chooses only among the languages you have downloaded.
+
+3. Start converting. The executable is directly in this folder, so use `./to-text` wherever this page says `bin/to-text`:
+
+   ```bash
+   ./to-text ~/Music/Recordings
+   ```
+
+If you download the ZIP with a browser instead, macOS blocks the executable. Run `xattr -d com.apple.quarantine to-text` once in the `to-text` folder to unblock it.
+
+To update, go back to the parent folder and repeat step 1. The models you downloaded are kept. This download doesn't include `install.sh`; to [install system-wide](#install-system-wide), download the full project.
+
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| macOS says it can't open the program or verify the developer | Run the command in step 3 of "Download without git" |
+| macOS says it can't open the program or verify the developer | Run the command in step 3 of "Download without git", or see [Download from Releases](#download-from-releases) if you got it there |
 | `no such file or directory: bin/to-text` | You are not in the project folder. Go there with `cd` first |
-| 找不到模型資料夾 (models folder not found) | Keep the executable inside the project, install it with `./install.sh`, or pass `--models` |
+| 找不到模型資料夾 (models folder not found) | Keep the executable inside the project, install it with `./install.sh`, or pass `--models`. If you downloaded from Releases, [download the models](#download-from-releases) too |
 | The wrong language was detected | Set the language with `--lang` |
 | A file was skipped | It already has a TXT. Add `--force` to convert it again |
 | You suspect a GPU result is wrong | Run again with `--compute cpu --force` and compare |
