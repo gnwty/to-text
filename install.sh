@@ -34,7 +34,7 @@ if [ ! -e "$home/config" ]; then
 CONFIG
 fi
 
-echo "安裝執行檔到 $bin（需要管理者密碼）..."
+echo "安裝執行檔到 ${bin}（需要管理者密碼）..."
 sudo mkdir -p "$bin"
 sudo cp bin/to-text "$bin/to-text.part"
 sudo chmod 755 "$bin" "$bin/to-text.part"
