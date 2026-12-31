@@ -20,7 +20,7 @@
 |---|---|
 | `Sources/AppleBackend/`（Objective-C） | `Metal.m` 指令與暫存記憶體、`Multiply.m` Accelerate、`AudioFile.m` 音訊解碼（AudioToolbox）、`MovieFile.m` 影片的音軌（AVFoundation） |
 | `Sources/FFmpegBackend/`（C） | `MediaFile.c` 用 FFmpeg 解碼 mkv、webm、avi 的音軌 |
-| `Sources/TinyASR/`（Swift） | 模型讀取與推論。`GPU.swift` 是 GPU 共用運算，`Kernels.swift` 是 Metal 著色器，`Gemm.swift` 是 CPU 矩陣乘法 |
+| `Sources/TinyASR/`（Swift） | 模型讀取與推論。`GPU.swift` 是 GPU 共用運算，`Kernels.swift` 是 Metal 著色器，`Gemm.swift` 是 CPU 矩陣乘法（Accelerate 或純 Swift），`Segments.swift` 是長音訊分段 |
 | `Sources/to-text/`（Swift） | 命令列工具。`main.swift` 參數與 CPU／GPU 選擇，`Batch.swift` 批次，`Progress.swift` 進度條 |
 
 設計決定：
@@ -28,6 +28,10 @@
 - GPU 的矩陣乘法用 MPS，其餘運算是自己的著色器，與 CPU 版逐一對應；改一邊就要改另一邊。
 - 著色器放在 Swift 字串裡、執行時編譯，因為 `swift build` 不會編譯 `.metal`。不要改放 Objective-C：舊版 Xcode 16 的 clang 不接受原始字串 `R"..."`。
 - 權重只有一份，CPU 與 GPU 共用同一塊記憶體。GPU 執行失敗時，該片段改用 CPU 重算，結束時顯示警告。
+- 長音訊分段（`Segments.swift`，只用 CPU、`--jobs` 2 以上）：`Cutter` 邊讀邊用 VAD 找切點，`SegmentQueue` 是動態佇列，`mergeSegments` 依段號合併後才對全文執行 tinypar。切點不可以依賴核心數或每次讀取的長度。目標點固定在 60 秒的倍數；靜音的正中間要落在目標點前後 15 秒內，一樣長時取較早的。
+- 分段時每段只用一個核心（`CPU.singleCore`）：自己的 `parallelFor` 看 task-local 變數，Accelerate 用 `BLASSetThreading`（只影響目前的執行緒，macOS 15 起），macOS 14 靠環境變數。
+- 切點可能在句子中間：不是最後一段時不補刪節號，下一段開頭要不要大寫在合併時決定。模型本身在開頭輸出的大寫不會改回小寫。
+- `--jobs 1` 是原流程，輸出要與加入分段之前逐字相同；分段的輸出與它不必相同，因為模型看到的前後文不同。
 - 批次先判斷所有檔案的語言，再依模型分組，每個模型只載入一次。
 - int4 / int8 權重在載入時還原成 Float32。
 - `AppleBackend` 只在 macOS 建置。Linux 仍可編譯，改用純 Swift 矩陣核心並且只讀 WAV（`FFmpegBackend` 也不建置），只供開發時快速檢查。
@@ -48,7 +52,8 @@ TO_TEXT=bin/to-text scripts/verify.sh
 ```
 
 - `swift test` 比對 GPU 與 CPU 的編碼器輸出；沒有模型或 GPU 時略過這一項。
-- `scripts/verify.sh` 用公開樣本核對文字，CPU 與 GPU 都要逐字相同。預期輸出中的錯字是模型本身的錯誤。
+- `scripts/verify.sh` 用公開樣本核對文字，CPU 與 GPU 都要逐字相同；測 CPU 時也核對長音訊分段。預期輸出中的錯字是模型本身的錯誤。
+- `scripts/bench.sh` 比較 `--jobs` 與 `--no-accelerate` 的速度。預設的 4 段是暫定值，還沒有在實機上測速。
 - `bin/to-text` 不會自動更新。改了 `Sources/` 之後，下載 CI 的 artifact「bin」（由 `scripts/build-bin.sh` 建置），以可執行權限提交，並等 CI 通過。
 - 發佈 release：在 GitHub 的 Actions 手動執行「發佈」（`.github/workflows/release.yml`）並輸入版本，例如 `v1.0.0`。
 - CI 只在 GitHub 的 macOS 15 runner（Apple silicon、Xcode 16.0）執行以上全部。它的 GPU 是虛擬的，速度不能代表實機。

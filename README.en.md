@@ -93,7 +93,8 @@ bin/to-text recording.m4a result.txt
 | `--wrap N` | Splits sentences wider than N columns into several lines. The default is 80 (a Chinese character counts as 2); `0` turns line breaking off |
 | `--compute MODE` | `auto` (default), `cpu`, or `gpu` |
 | `--gpu-files N` | In `auto` mode, uses the GPU when at least this many files are waiting. The default is 4 |
-| `--jobs N` | Number of files to convert at once. The default is 1 on the CPU and 4 on the GPU |
+| `--jobs N` | On the CPU: number of segments to recognize at once. The default is 4; `1` turns splitting off. See [Long recordings](#long-recordings). On the GPU: number of files to convert at once. The default is 4 |
+| `--no-accelerate` | Uses the built-in matrix code on the CPU instead of Apple's Accelerate |
 | `--models FOLDER` | Uses models from another location. The default is `models` in this project |
 | `--help` | Shows help |
 
@@ -150,9 +151,25 @@ scripts/download-models.sh yue ja
 - Very short sentences (such as "OK.") share a line with their neighbors.
 - A sentence wider than the `--wrap` setting is split after commas, semicolons, and similar marks into lines of similar length. Long sentences without punctuation are not split.
 
+## Long recordings
+
+On the CPU, audio of 90 seconds or longer is split into segments that several cores recognize at the same time. The results are then joined in order:
+
+- There is one cut about every 60 seconds, in the exact middle of the longest silence within 15 seconds of that point. If no silence there lasts at least 0.3 seconds, no cut is made.
+- Cuts depend only on the audio, so every `--jobs` value of 2 or more gives the same result.
+- If any segment fails, the whole file fails. You never get a TXT with parts missing.
+
+`--jobs 1` doesn't split and works through the file from start to finish. Recognition takes the surrounding speech into account, so its result can differ from the split one in a few words, punctuation marks, and capital letters.
+
+To find the fastest settings for your Mac, [build from source](#building-from-source) and run this with a recording of 10 minutes or longer:
+
+```bash
+scripts/bench.sh ~/Music/Recordings/meeting.m4a en
+```
+
 ## CPU or GPU
 
-By default, the GPU is used when at least 4 files are waiting, and the CPU otherwise. That number is based on how many files are processed at once, not on a measured break-even point. To see which is faster on your Mac, run the same files both ways and compare the speed on the last line of output (倍速 means "times real time"). This overwrites existing TXT files.
+By default, the GPU is used when at least 4 files are waiting, and the CPU otherwise. Passing `--no-accelerate` or a `--jobs` value of 2 or more always uses the CPU. That number is based on how many files are processed at once, not on a measured break-even point. To see which is faster on your Mac, run the same files both ways and compare the speed on the last line of output (倍速 means "times real time"). This overwrites existing TXT files.
 
 ```bash
 bin/to-text ~/Music/Recordings --compute cpu --force
@@ -194,7 +211,7 @@ to-text/
 ├── Sources/   Source code
 ├── Tests/     Tests and samples
 ├── Vendor/    FFmpeg library
-└── scripts/   Build, model download, and verification
+└── scripts/   Build, model download, verification, and benchmark
 ```
 
 ## Building from source
