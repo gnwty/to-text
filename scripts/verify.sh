@@ -65,7 +65,7 @@ out = wave.open(f"{folder}/long.wav", "wb")
 out.setparams((1, 2, 16000, 0, "NONE", ""))
 out.writeframes(data * 8)
 PY
-    words() { tr -d '\n .,' | tr '[:upper:]' '[:lower:]'; } # 只比文字，標點與大小寫會隨前後文改變
+    words() { tr -cd 'a-zA-Z' | tr '[:upper:]' '[:lower:]'; } # 只比文字，標點與大小寫會隨前後文改變
     want=$(for _ in 1 2 3 4 5 6 7 8; do expect jfk; expect en; done | words)
     for options in "--jobs 1" "--jobs 2" "--jobs 4" "--jobs 8" "--jobs 1 --no-accelerate" "--jobs 2 --no-accelerate" "--jobs 4 --no-accelerate"; do
         name="$work/long ${options// /}.txt"
